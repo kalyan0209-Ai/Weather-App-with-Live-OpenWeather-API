@@ -1,0 +1,173 @@
+import os
+import tkinter as tk
+from tkinter import messagebox
+import requests
+
+API_KEY = os.getenv("OPENWEATHER_API_KEY", "YOUR_OPENWEATHER_API_KEY")
+CURRENT_URL = "https://api.openweathermap.org/data/2.5/weather"
+FORECAST_URL = "https://api.openweathermap.org/data/2.5/forecast"
+
+
+def fetch_json(url, params):
+    """REST API থেকে JSON ডেটা ফেচ করার কমন ফাংশন।"""
+    try:
+        response = requests.get(url, params=params, timeout=10)
+        data = response.json()
+        if response.status_code != 200:
+            return None, f"API Error {response.status_code}: {data.get('message', 'Unknown error')}"
+        return data, None
+    except requests.exceptions.Timeout:
+        return None, "Request timed out. Please check your internet connection."
+    except requests.exceptions.RequestException as e:
+        return None, f"Network Error: {e}"
+
+
+# ==========================================
+# MODE 1: CLI VERSION
+# ==========================================
+def display_current_weather_cli(data):
+    city = data["name"]
+    country = data["sys"]["country"]
+    temp = data["main"]["temp"]
+    feels_like = data["main"]["feels_like"]
+    humidity = data["main"]["humidity"]
+    pressure = data["main"]["pressure"]
+    wind_speed = data["wind"]["speed"]
+    condition = data["weather"][0]["description"].title()
+
+    print("\n" + "=" * 48)
+    print(f"  CURRENT WEATHER : {city}, {country}")
+    print("=" * 48)
+    print(f"  Condition       : {condition}")
+    print(f"  Temperature     : {temp:.1f}°C (Feels like {feels_like:.1f}°C)")
+    print(f"  Humidity        : {humidity}%")
+    print(f"  Wind Speed      : {wind_speed} m/s")
+    print(f"  Pressure        : {pressure} hPa")
+    print("=" * 48)
+
+
+def display_forecast_cli(data):
+    print(f"\n  UPCOMING FORECAST ({data['city']['name']})")
+    print("-" * 48)
+    print(f"  {'Date & Time':<20} {'Temp':>7} {'Hum':>6}  {'Condition'}")
+    print("-" * 48)
+    for item in data["list"]:
+        dt = item["dt_txt"]
+        temp = item["main"]["temp"]
+        hum = item["main"]["humidity"]
+        desc = item["weather"][0]["description"].title()
+        print(f"  {dt:<20} {temp:>5.1f}°C {hum:>5}%  {desc}")
+    print("-" * 48)
+
+
+def run_cli():
+    print("\n=== LIVE WEATHER APP (CLI Mode) ===")
+    while True:
+        city = input("\nEnter city name (or 'exit' to quit): ").strip()
+        if city.lower() == "exit":
+            print("Goodbye!")
+            break
+        if not city:
+            print("Please enter a valid city name.")
+            continue
+
+        curr_data, curr_err = fetch_json(CURRENT_URL, {"q": city, "appid": API_KEY, "units": "metric"})
+        if curr_err:
+            print(f"\n[{curr_err}]")
+            continue
+        display_current_weather_cli(curr_data)
+
+        fore_data, fore_err = fetch_json(FORECAST_URL, {"q": city, "appid": API_KEY, "units": "metric", "cnt": 5})
+        if fore_err:
+            print(f"\n[{fore_err}]")
+        else:
+            display_forecast_cli(fore_data)
+
+
+# ==========================================
+# MODE 2: TKINTER GUI VERSION
+# ==========================================
+def run_gui():
+    root = tk.Tk()
+    root.title("Live Weather App")
+    root.geometry("460x380")
+    root.resizable(False, False)
+
+    def fetch_weather():
+        city = city_entry.get().strip()
+        if not city:
+            messagebox.showwarning("Input Error", "Please enter a city name.")
+            return
+
+        curr_data, curr_err = fetch_json(CURRENT_URL, {"q": city, "appid": API_KEY, "units": "metric"})
+        if curr_err:
+            messagebox.showerror("Error", curr_err)
+            return
+
+        fore_data, _ = fetch_json(FORECAST_URL, {"q": city, "appid": API_KEY, "units": "metric", "cnt": 5})
+
+        location = f"{curr_data['name']}, {curr_data['sys']['country']}"
+        temp = f"{curr_data['main']['temp']:.1f}°C (Feels like {curr_data['main']['feels_like']:.1f}°C)"
+        cond = curr_data["weather"][0]["description"].title()
+        hum = f"{curr_data['main']['humidity']}%"
+        wind = f"{curr_data['wind']['speed']} m/s"
+
+        result_label.config(
+            text=f"{location}\n\n"
+                 f"Condition: {cond}\n"
+                 f"Temperature: {temp}\n"
+                 f"Humidity: {hum}   |   Wind: {wind}"
+        )
+
+        if fore_data:
+            lines = ["Upcoming 3-Hour Forecasts:"]
+            for item in fore_data.get("list", []):
+                lines.append(
+                    f"{item['dt_txt']}  •  {item['main']['temp']:.1f}°C  •  "
+                    f"{item['main']['humidity']}%  •  {item['weather'][0]['description'].title()}"
+                )
+            forecast_label.config(text="\n".join(lines))
+        else:
+            forecast_label.config(text="")
+
+    tk.Label(root, text="Live Weather App", font=("Segoe UI", 16, "bold")).pack(pady=10)
+
+    input_frame = tk.Frame(root)
+    input_frame.pack(pady=5)
+    city_entry = tk.Entry(input_frame, width=26, font=("Segoe UI", 11))
+    city_entry.pack(side=tk.LEFT, padx=5)
+    city_entry.bind("<Return>", lambda event: fetch_weather())
+    tk.Button(input_frame, text="Get Weather", command=fetch_weather, bg="#2b8cbe", fg="white").pack(side=tk.LEFT)
+
+    result_label = tk.Label(root, text="Enter a city and click 'Get Weather'", font=("Segoe UI", 11), justify="center")
+    result_label.pack(pady=15)
+
+    forecast_label = tk.Label(root, text="", font=("Consolas", 9), justify="left", fg="#333333")
+    forecast_label.pack(pady=5)
+
+    root.mainloop()
+
+
+# ==========================================
+# MAIN LAUNCHER
+# ==========================================
+def main():
+    if API_KEY == "YOUR_OPENWEATHER_API_KEY":
+        print("Setup required: Replace 'YOUR_OPENWEATHER_API_KEY' in the code with your OpenWeatherMap API key.")
+        return
+
+    print("=== LIVE WEATHER APP LAUNCHER ===")
+    print("1. Run in Terminal (CLI Mode)")
+    print("2. Run Desktop Window (Tkinter GUI Mode)")
+    choice = input("Choose mode (1 or 2): ").strip()
+
+    if choice == "1":
+        run_cli()
+    elif choice == "2":
+        run_gui()
+    else:
+        print("Invalid choice. Please run the script again and enter 1 or 2.")
+
+
+if __name__ == "__main__":
+    main()
